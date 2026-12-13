@@ -28,6 +28,7 @@ final class OptEnvironment {
     int options;
     int caseFoldFlag;
     ScanEnvironment scanEnv;
+    boolean precededByNode;     /* a node, zero width included, was already visited to the left */
 
     void copy(OptEnvironment other) {
         mmd.copy(other.mmd);
@@ -35,5 +36,6 @@ final class OptEnvironment {
         options = other.options;
         caseFoldFlag = other.caseFoldFlag;
         scanEnv = other.scanEnv;
+        precededByNode = other.precededByNode;
     }
 }
