@@ -1,0 +1,196 @@
+/*
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+ * of the Software, and to permit persons to whom the Software is furnished to do
+ * so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+package org.joni;
+
+import java.util.Arrays;
+
+import org.joni.constants.internal.OPCode;
+import org.joni.constants.internal.OPSize;
+
+/**
+ * Static cache eligibility for one finalized program. Site IDs identify the
+ * entry PCs of instructions that can push an alternative, in bytecode order.
+ * The interpreter decides when it can reuse a failure from a site.
+ */
+final class MatchCachePlan {
+    enum Status {
+        ELIGIBLE,
+        UNSUPPORTED_OPCODE,
+        CAPTURE_STATE,
+        INVALID_BYTECODE
+    }
+
+    private static final int[] NO_SITES = new int[0];
+
+    final Status status;
+    // Diagnostics use -1 when there is no associated instruction.
+    final int rejectedPc;
+    final int rejectedOpcode;
+    private final int[] branchPcs;
+
+    private MatchCachePlan(Status status, int rejectedPc, int rejectedOpcode, int[] branchPcs) {
+        this.status = status;
+        this.rejectedPc = rejectedPc;
+        this.rejectedOpcode = rejectedOpcode;
+        this.branchPcs = branchPcs;
+    }
+
+    boolean isEligible() {
+        return status == Status.ELIGIBLE;
+    }
+
+    int siteCount() {
+        return branchPcs.length;
+    }
+
+    // Returns -1 when this instruction does not have a cache site.
+    int siteIdAt(int branchPc) {
+        int index = Arrays.binarySearch(branchPcs, branchPc);
+        return index >= 0 ? index : -1;
+    }
+
+    static MatchCachePlan analyze(Regex regex) {
+        int[] code = regex.code;
+        int length = regex.codeLength;
+        if (code == null || length < 2 || length > code.length) {
+            return rejected(Status.INVALID_BYTECODE, -1, -1);
+        }
+
+        // FINISH is reserved for the stack bottom. Branches may target END.
+        int end = length - 2;
+        if (code[end] != OPCode.END) return rejected(Status.INVALID_BYTECODE, end, code[end]);
+        if (code[end + 1] != OPCode.FINISH) {
+            return rejected(Status.INVALID_BYTECODE, end + 1, code[end + 1]);
+        }
+
+        java.util.BitSet boundaries = new java.util.BitSet();
+        int siteCount = 0;
+        for (int pc = 0; pc < end;) {
+            int opcode = code[pc];
+            int size = instructionSize(regex, pc, end);
+            if (size < 0) return rejected(Status.UNSUPPORTED_OPCODE, pc, opcode);
+            if (size == 0 || size > end - pc) return rejected(Status.INVALID_BYTECODE, pc, opcode);
+            boundaries.set(pc);
+            if (branchSize(opcode) != 0 && opcode != OPCode.JUMP) siteCount++;
+            pc += size;
+        }
+        boundaries.set(end);
+
+        int[] branchPcs = siteCount == 0 ? NO_SITES : new int[siteCount];
+        int site = 0;
+        for (int pc = boundaries.nextSetBit(0); pc < end; pc = boundaries.nextSetBit(pc + 1)) {
+            int opcode = code[pc];
+            int size = branchSize(opcode);
+            if (size == 0) continue;
+
+            // The peek instructions include a byte operand after the relative address.
+            long target = (long) pc + size + code[pc + 1];
+            if (target < 0 || target > end || !boundaries.get((int) target)) {
+                return rejected(Status.INVALID_BYTECODE, pc, opcode);
+            }
+            if (opcode != OPCode.JUMP) branchPcs[site++] = pc;
+        }
+
+        if (regex.numMem != 0 || regex.captureHistory != 0) {
+            return rejected(Status.CAPTURE_STATE, -1, -1);
+        }
+        return new MatchCachePlan(Status.ELIGIBLE, -1, -1, branchPcs);
+    }
+
+    private static MatchCachePlan rejected(Status status, int pc, int opcode) {
+        return new MatchCachePlan(status, pc, opcode, NO_SITES);
+    }
+
+    private static int branchSize(int opcode) {
+        switch (opcode) {
+        case OPCode.JUMP: return OPSize.JUMP;
+        case OPCode.PUSH: return OPSize.PUSH;
+        case OPCode.PUSH_OR_JUMP_EXACT1: return OPSize.PUSH_OR_JUMP_EXACT1;
+        case OPCode.PUSH_IF_PEEK_NEXT: return OPSize.PUSH_IF_PEEK_NEXT;
+        default: return 0;
+        }
+    }
+
+    // Positive sizes are in int slots. Zero means malformed, and -1 means unsupported.
+    private static int instructionSize(Regex regex, int pc, int end) {
+        int opcode = regex.code[pc];
+        switch (opcode) {
+        case OPCode.EXACT1: return 2;
+        case OPCode.EXACT2: return 3;
+        case OPCode.EXACT3: return 4;
+        case OPCode.EXACT4: return 5;
+        case OPCode.EXACT5: return 6;
+        case OPCode.EXACTMB2N1: return 3;
+        case OPCode.EXACTMB2N2: return 5;
+        case OPCode.EXACTMB2N3: return 7;
+        case OPCode.EXACTN: return literalSize(regex, pc, end, 1, 2);
+        case OPCode.EXACTMB2N: return literalSize(regex, pc, end, 2, 2);
+        case OPCode.EXACTMB3N: return literalSize(regex, pc, end, 3, 2);
+        case OPCode.EXACTMBN:
+            if (end - pc < 3) return 0;
+            return literalSize(regex, pc, end, regex.code[pc + 1], 3);
+        case OPCode.CCLASS:
+        case OPCode.CCLASS_NOT:
+            return 1 + BitSet.BITSET_SIZE;
+        case OPCode.ANYCHAR:
+        case OPCode.ANYCHAR_ML:
+        case OPCode.WORD:
+        case OPCode.NOT_WORD:
+        case OPCode.ASCII_WORD:
+        case OPCode.ASCII_NOT_WORD:
+        case OPCode.BEGIN_BUF:
+        case OPCode.END_BUF:
+        case OPCode.FAIL:
+            return 1;
+        case OPCode.JUMP:
+        case OPCode.PUSH:
+        case OPCode.PUSH_OR_JUMP_EXACT1:
+        case OPCode.PUSH_IF_PEEK_NEXT:
+            return branchSize(opcode);
+        case OPCode.END:
+        case OPCode.FINISH:
+            return 0;
+        default:
+            return -1;
+        }
+    }
+
+    private static int literalSize(Regex regex, int pc, int end, int charWidth, int headerSize) {
+        int remaining = end - pc;
+        if (remaining < headerSize || charWidth <= 0) return 0;
+
+        int chars = regex.code[pc + headerSize - 1];
+        long byteCount = (long) chars * charWidth;
+        if (chars <= 0) return 0;
+        if (!Config.USE_STRING_TEMPLATES) {
+            return byteCount <= remaining - headerSize ? headerSize + (int) byteCount : 0;
+        }
+
+        int size = headerSize + 2;
+        if (size > remaining || regex.templates == null) return 0;
+        int index = regex.code[pc + headerSize];
+        int offset = regex.code[pc + headerSize + 1];
+        if (index < 0 || index >= regex.templateNum || index >= regex.templates.length || offset < 0) {
+            return 0;
+        }
+        byte[] template = regex.templates[index];
+        return template != null && offset + byteCount <= template.length ? size : 0;
+    }
+}
