@@ -42,6 +42,7 @@ import org.joni.exception.ValueException;
 public final class Regex {
     int[] code;             /* compiled pattern */
     int codeLength;
+    private MatchCachePlan matchCachePlan;
     boolean requireStack;
 
     int numMem;             /* used memory(...) num counted from 1 */
@@ -170,6 +171,12 @@ public final class Regex {
         this.options = option;
         this.caseFoldFlag = caseFoldFlag;
         new Analyser(this, syntax, bytes, p, end, warnings).compile();
+    }
+
+    // Called only after compilation, including any compiler address fixups.
+    synchronized MatchCachePlan matchCachePlan() {
+        if (matchCachePlan == null) matchCachePlan = MatchCachePlan.analyze(this);
+        return matchCachePlan;
     }
 
     public Matcher matcher(byte[]bytes) {
