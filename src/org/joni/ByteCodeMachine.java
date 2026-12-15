@@ -176,7 +176,7 @@ class ByteCodeMachine extends StackMachine {
         int interruptCheckCounter = 0;
         while (true) {
             if (interruptCheckCounter++ >= interruptCheckEvery) {
-                if (timeout != -1) handleTimeout();
+                checkTimeout();
                 handleInterrupted(checkThreadInterrupt);
                 interruptCheckCounter = 0;
             }
@@ -307,16 +307,12 @@ class ByteCodeMachine extends StackMachine {
         } // main while
     }
 
-    private void handleTimeout() throws InterruptedException {
-        if (System.nanoTime() - startTime > timeout) throw TIMEOUT_EXCEPTION;
-    }
-
     private final int executeSb(final boolean checkThreadInterrupt) throws InterruptedException {
         final int[] code = this.code;
         int interruptCheckCounter = 0;
         while (true) {
             if (interruptCheckCounter++ >= interruptCheckEvery) {
-                if (timeout != -1) handleTimeout();
+                checkTimeout();
                 handleInterrupted(checkThreadInterrupt);
                 interruptCheckCounter = 0;
             }

@@ -31,7 +31,7 @@ import org.joni.exception.TimeoutException;
 
 public abstract class Matcher extends IntHolder {
     static final InterruptedException INTERRUPTED_EXCEPTION = new InterruptedException();
-    static final InterruptedException TIMEOUT_EXCEPTION = new TimeoutException();
+    static final TimeoutException TIMEOUT_EXCEPTION = new TimeoutException();
     public static final int FAILED = -1;
     public static final int INTERRUPTED = -2;
 
@@ -54,8 +54,7 @@ public abstract class Matcher extends IntHolder {
 
     protected long timeout;  // nanoseconds
 
-    // nanoseconds since entering searchCommon (underlying machines will check during interrupt checks
-    // which will cheapen how often we look but also it should be granular enough to not matter).
+    // Monotonic clock reading at the start of the current match or search.
     protected long startTime;
 
     Matcher(Regex regex, Region region, byte[]bytes, int p, int end) {
@@ -118,6 +117,7 @@ public abstract class Matcher extends IntHolder {
     }
 
     private final int matchCommon(int at, int range, int option, boolean interrupt) throws InterruptedException {
+        startTimeout();
         msaInit(option, at, at);
 
         if (Config.USE_CEC) {
@@ -290,6 +290,7 @@ public abstract class Matcher extends IntHolder {
 
     // MATCH_AND_RETURN_CHECK
     private boolean matchCheck(int upperRange, int s, int prev, boolean interrupt) throws InterruptedException {
+        checkTimeout();
         if (Config.USE_MATCH_RANGE_MUST_BE_INSIDE_OF_SPECIFIED_RANGE) {
             if (Config.USE_FIND_LONGEST_SEARCH_ALL_OF_RANGE) {
                 //range = upperRange;
@@ -339,7 +340,7 @@ public abstract class Matcher extends IntHolder {
     }
 
     private final int searchCommon(int gpos, int start, int range, int option, boolean interrupt) throws InterruptedException {
-        if (timeout != -1) startTime = System.nanoTime();
+        startTimeout();
         int s, prev;
         int origStart = start;
         int origRange = range;
@@ -657,6 +658,18 @@ public abstract class Matcher extends IntHolder {
         Config.log.println(name + ": text: " + textP + ", text_end: " + textEnd + ", text_range: " + textRange);
     }
 
+    private void startTimeout() {
+        if (timeout != -1) startTime = System.nanoTime();
+    }
+
+    final void checkTimeout() throws TimeoutException {
+        if (timeout != -1 && System.nanoTime() - startTime > timeout) throw TIMEOUT_EXCEPTION;
+    }
+
+    /**
+     * Sets the timeout in nanoseconds for each subsequent match or search.
+     * Pass {@code -1} to disable it. Timeout checks are cooperative.
+     */
     public void setTimeout(long timeout) {
         this.timeout = timeout;
     }

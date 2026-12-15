@@ -62,6 +62,20 @@ if (result != -1) {
 }
 ```
 
+### Match timeouts
+
+Pass a timeout in nanoseconds to `Regex.matcher(bytes, start, end, timeout)` or
+`Regex.matcherNoRegion(bytes, start, end, timeout)`. You can also set it on a
+matcher with `Matcher.setTimeout(timeout)`. Each match or search starts a fresh
+time budget. Pass `-1` to disable the timeout.
+
+The `matchInterruptible` and `searchInterruptible` methods throw
+`org.joni.exception.TimeoutException`, a subclass of `InterruptedException`,
+when a timeout is detected. `match` and `search` return `Matcher.INTERRUPTED` on
+timeout or cancellation. The checks are cooperative and may overshoot the
+budget, for example while a search prefilter scans the input. The timeout
+applies to matching and searching only.
+
 ## License
 
 Joni is released under the [MIT License](http://www.opensource.org/licenses/MIT).
