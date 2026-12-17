@@ -125,21 +125,30 @@ abstract class ScannerSupport extends IntHolder implements ErrorMessages {
         p = _p;
     }
 
+    // length of the character at pos, rejecting a byte sequence that is not a character in enc
+    protected final int charLength(int pos, int end) {
+        int length = enc.length(bytes, pos, end);
+        if (length < 1) newValueException(INVALID_WIDE_CHAR_VALUE);
+        return length;
+    }
+
     protected final void inc() {
         lastFetched = p;
-        p += enc.length(bytes, p, stop);
+        p += charLength(p, stop);
     }
 
     protected final void fetch() {
+        int length = charLength(p, stop);
         c = enc.mbcToCode(bytes, p, stop);
         lastFetched = p;
-        p += enc.length(bytes, p, stop);
+        p += length;
     }
 
     protected int fetchTo() {
+        int length = charLength(p, stop);
         int to = enc.mbcToCode(bytes, p, stop);
         lastFetched = p;
-        p += enc.length(bytes, p, stop);
+        p += length;
         return to;
     }
 
@@ -148,7 +157,7 @@ abstract class ScannerSupport extends IntHolder implements ErrorMessages {
     }
 
     protected final int peek() {
-        return p < stop ? enc.mbcToCode(bytes, p, stop) : 0;
+        return p < stop ? enc.mbcToCode(bytes, p, p + charLength(p, stop)) : 0;
     }
 
     protected final boolean peekIs(int c) {
