@@ -71,6 +71,8 @@ public class TestError extends Test {
 
 	    xerrs("a{100001}", ErrorMessages.TOO_BIG_NUMBER_FOR_REPEAT_RANGE);
 	    xerrs("a{0,100001}", ErrorMessages.TOO_BIG_NUMBER_FOR_REPEAT_RANGE);
+	    xerrs("a{4294967300}", ErrorMessages.TOO_BIG_NUMBER_FOR_REPEAT_RANGE);
+	    xerrs("a{0,4294967300}", ErrorMessages.TOO_BIG_NUMBER_FOR_REPEAT_RANGE);
 	    xerrs("a{5,1}", ErrorMessages.UPPER_SMALLER_THAN_LOWER_IN_REPEAT_RANGE);
 	    xerrs("[\\6000", ErrorMessages.TOO_BIG_NUMBER); // CVE-2017-9226
 	    xerrs("[\\H- ]", ErrorMessages.UNMATCHED_RANGE_SPECIFIER_IN_CHAR_CLASS); // CVE-2017-9228
@@ -87,6 +89,8 @@ public class TestError extends Test {
 	    //xerrs("(?<.>)", ErrorMessages.ERR_INVALID_CHAR_IN_GROUP_NAME);
 	    xerrs("\\g<1->", ErrorMessages.INVALID_CHAR_IN_GROUP_NAME.replace("%n", "1->"));
 	    xerrs("\\k<1/>", ErrorMessages.INVALID_GROUP_NAME.replace("%n", "1/"));
+	    xerrs("\\k<4294967300>", ErrorMessages.TOO_BIG_NUMBER);
+	    xerrs("\\g<4294967300>", ErrorMessages.TOO_BIG_NUMBER);
 	    // xerrs("\\k<1-1/>", ErrorMessages.ERR_INVALID_GROUP_NAME.replace("%n", "1-1/>"));
 	    // xerrs("\\k<a/>", ErrorMessages.ERR_INVALID_CHAR_IN_GROUP_NAME.replace("%n", "a/"));
 	    // xerrs("\\g<1>", ErrorMessages.UNDEFINED_GROUP_REFERENCE);

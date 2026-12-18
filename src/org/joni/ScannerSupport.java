@@ -60,9 +60,12 @@ abstract class ScannerSupport extends IntHolder implements ErrorMessages {
         while(left()) {
             fetch();
             if (enc.isDigit(c)) {
-                int onum = num;
-                num = num * 10 + Encoding.digitVal(c);
-                if (((onum ^ num) & INT_SIGN_BIT) != 0) return -1;
+                int val = Encoding.digitVal(c);
+                if ((Integer.MAX_VALUE - val) / 10 < num) {
+                    c = last;
+                    return -1;
+                }
+                num = num * 10 + val;
             } else {
                 unfetch();
                 break;
