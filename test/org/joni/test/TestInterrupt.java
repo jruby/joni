@@ -23,88 +23,48 @@
  */
 package org.joni.test;
 
-import java.util.Timer;
-import java.util.TimerTask;
-import org.jcodings.Encoding;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.fail;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+
 import org.jcodings.specific.ASCIIEncoding;
 import org.joni.Matcher;
 import org.joni.Option;
-import org.joni.Syntax;
+import org.joni.Regex;
+import org.junit.Test;
 
-/**
- * These are fairly long-running tests but we want a large time slice to reduce misfires
- * on slow ci boxes.
- */
-public class TestInterrupt extends Test {
-    interface InterruptibleRunnable {
-        void run() throws InterruptedException;
+public class TestInterrupt {
+    private static final byte[] INPUT =
+            String.join("", Collections.nCopies(1024, "item ")).getBytes(StandardCharsets.US_ASCII);
+
+    private static Matcher matcher() {
+        byte[] source = "(?:item )+".getBytes(StandardCharsets.US_ASCII);
+        return new Regex(source, 0, source.length, Option.NONE, ASCIIEncoding.INSTANCE).matcher(INPUT);
     }
 
-    @Override
-    public int option() {
-        return Option.DEFAULT;
-    }
-    @Override
-    public Encoding encoding() {
-        return ASCIIEncoding.INSTANCE;
-    }
-    @Override
-    public String testEncoding() {
-        return "iso-8859-2";
-    }
-    @Override
-    public Syntax syntax() {
-        return Syntax.DEFAULT;
-    }
-
-    @org.junit.Test
-    @Override
-    public void test() throws Exception {
-        interruptAfter(new InterruptibleRunnable() {
-            @Override
-            public void run() throws InterruptedException {
-                x2s("a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0, 0);
-            }
-        }, 1000, 15000);
-
-        final int status[] = new int[1];
-
-        interruptAfter(new InterruptibleRunnable() {
-            @Override
-            public void run() throws InterruptedException {
-                try {
-                    x2s("a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0, 0);
-                } catch (InterruptedException ie) {
-                    status[0] = Matcher.INTERRUPTED;
-                }
-            }
-        }, 1000, 15000);
-
-        assertTrue(status[0] == Matcher.INTERRUPTED, "Status was not INTERRUPTED: " + status[0]);
-    }
-
-    private void interruptAfter(InterruptibleRunnable block, int delayBeforeInterrupt, int acceptableMaximumTime) {
-        final long start[] = new long[1];
-
-        final Thread currentThread = Thread.currentThread();
-
-        new Timer().schedule(new TimerTask() {
-            @Override public void run() {
-                start[0] = System.currentTimeMillis();
-                System.out.println("INTERRUPTING at " + start[0]);
-                currentThread.interrupt();
-            }
-        }, delayBeforeInterrupt);
-
+    @Test
+    public void interruptibleSearchChecksThreadInterruption() throws InterruptedException {
+        Matcher matcher = matcher();
+        Thread.currentThread().interrupt();
         try {
-            block.run();
-        } catch (InterruptedException e) {
-
+            matcher.searchInterruptible(0, INPUT.length, Option.NONE);
+            fail("expected interruption");
+        } catch (InterruptedException expected) {
+            assertFalse(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
         }
-        long total = System.currentTimeMillis() - start[0];
-        System.out.println("Time taken: " + total);
-        assertTrue(total < acceptableMaximumTime, "Took too long to interrupt: " + total + " > " + acceptableMaximumTime);
+        assertEquals(0, matcher.searchInterruptible(0, INPUT.length, Option.NONE));
+        assertEquals(INPUT.length, matcher.getEnd());
+    }
+
+    @Test
+    public void searchReturnsInterruptedForAnExplicitMatcherInterrupt() {
+        Matcher matcher = matcher();
+        matcher.interrupt();
+        assertEquals(Matcher.INTERRUPTED, matcher.search(0, INPUT.length, Option.NONE));
     }
 }

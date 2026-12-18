@@ -34,7 +34,8 @@ final class MatchCachePlan {
         ELIGIBLE,
         UNSUPPORTED_OPCODE,
         CAPTURE_STATE,
-        INVALID_BYTECODE
+        INVALID_BYTECODE,
+        UNSAFE_CYCLE
     }
 
     private static final int[] NO_SITES = new int[0];
@@ -111,7 +112,85 @@ final class MatchCachePlan {
         if (regex.numMem != 0 || regex.captureHistory != 0) {
             return rejected(Status.CAPTURE_STATE, -1, -1);
         }
+        if (siteCount != 0 && (!acyclicAfterCutting(code, boundaries, true) ||
+                               !acyclicAfterCutting(code, boundaries, false))) {
+            return rejected(Status.UNSAFE_CYCLE, -1, -1);
+        }
         return new MatchCachePlan(Status.ELIGIBLE, -1, -1, branchPcs);
+    }
+
+    // Both graphs must be acyclic: one with outgoing edges from cache sites
+    // removed and one with outgoing edges from consuming instructions removed.
+    // The VM disables caching if a reported character length violates progress.
+    private static boolean acyclicAfterCutting(int[] code, java.util.BitSet boundaries, boolean cutSites) {
+        int[] incoming = new int[boundaries.length()];
+        int[] ready = new int[boundaries.cardinality()];
+        for (int pc = boundaries.nextSetBit(0); pc >= 0; pc = boundaries.nextSetBit(pc + 1)) {
+            int opcode = code[pc];
+            if (cutOutgoingEdges(opcode, cutSites)) continue;
+            int size = branchSize(opcode);
+            if (size != 0) incoming[pc + size + code[pc + 1]]++;
+            if (opcode != OPCode.JUMP) incoming[boundaries.nextSetBit(pc + 1)]++;
+        }
+
+        int count = 0;
+        for (int pc = boundaries.nextSetBit(0); pc >= 0; pc = boundaries.nextSetBit(pc + 1)) {
+            if (incoming[pc] == 0) ready[count++] = pc;
+        }
+        for (int i = 0; i < count; i++) {
+            int pc = ready[i];
+            int opcode = code[pc];
+            if (cutOutgoingEdges(opcode, cutSites)) continue;
+            int size = branchSize(opcode);
+            if (size != 0) {
+                int target = pc + size + code[pc + 1];
+                if (--incoming[target] == 0) ready[count++] = target;
+            }
+            if (opcode != OPCode.JUMP) {
+                int next = boundaries.nextSetBit(pc + 1);
+                if (--incoming[next] == 0) ready[count++] = next;
+            }
+        }
+        return count == ready.length;
+    }
+
+    private static boolean cutOutgoingEdges(int opcode, boolean cutSites) {
+        switch (opcode) {
+        case OPCode.END:
+        case OPCode.FAIL:
+            return true;
+        case OPCode.BEGIN_BUF:
+        case OPCode.END_BUF:
+        case OPCode.JUMP:
+            return false;
+        case OPCode.PUSH:
+        case OPCode.PUSH_OR_JUMP_EXACT1:
+        case OPCode.PUSH_IF_PEEK_NEXT:
+            return cutSites;
+        case OPCode.EXACT1:
+        case OPCode.EXACT2:
+        case OPCode.EXACT3:
+        case OPCode.EXACT4:
+        case OPCode.EXACT5:
+        case OPCode.EXACTN:
+        case OPCode.EXACTMB2N1:
+        case OPCode.EXACTMB2N2:
+        case OPCode.EXACTMB2N3:
+        case OPCode.EXACTMB2N:
+        case OPCode.EXACTMB3N:
+        case OPCode.EXACTMBN:
+        case OPCode.CCLASS:
+        case OPCode.CCLASS_NOT:
+        case OPCode.ANYCHAR:
+        case OPCode.ANYCHAR_ML:
+        case OPCode.WORD:
+        case OPCode.NOT_WORD:
+        case OPCode.ASCII_WORD:
+        case OPCode.ASCII_NOT_WORD:
+            return !cutSites;
+        default:
+            return false;
+        }
     }
 
     private static MatchCachePlan rejected(Status status, int pc, int opcode) {

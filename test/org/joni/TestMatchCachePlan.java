@@ -73,6 +73,21 @@ public class TestMatchCachePlan {
     }
 
     @Test
+    public void rejectsCyclesWithoutBothAConsumingInstructionAndACacheSite() {
+        MatchCachePlan zeroWidth = program(OPCode.PUSH, 2, OPCode.JUMP, -4,
+                OPCode.END, OPCode.FINISH).matchCachePlan();
+        assertEquals(MatchCachePlan.Status.UNSAFE_CYCLE, zeroWidth.status);
+
+        MatchCachePlan withoutSite = program(OPCode.PUSH, 4, OPCode.EXACT1, 'a',
+                OPCode.JUMP, -4, OPCode.END, OPCode.FINISH).matchCachePlan();
+        assertEquals(MatchCachePlan.Status.UNSAFE_CYCLE, withoutSite.status);
+
+        MatchCachePlan consuming = program(OPCode.PUSH, 4, OPCode.EXACT1, 'a',
+                OPCode.JUMP, -6, OPCode.END, OPCode.FINISH).matchCachePlan();
+        assertTrue(consuming.isEligible());
+    }
+
+    @Test
     public void rejectsUnsupportedCompilerOutput() {
         assertUnsupported("(ab)");
         assertUnsupported("(ab)\\1");

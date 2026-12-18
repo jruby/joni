@@ -27,6 +27,8 @@ import static org.joni.Option.isFindNotEmpty;
 import static org.joni.Option.isNotBol;
 import static org.joni.Option.isNotEol;
 
+import java.util.Arrays;
+
 import org.jcodings.CodeRange;
 import org.jcodings.Encoding;
 import org.jcodings.IntHolder;
@@ -36,6 +38,12 @@ import org.joni.exception.ErrorMessages;
 import org.joni.exception.InternalException;
 
 class ByteCodeMachine extends StackMachine {
+    private static final int FAILURES_BEFORE_CACHING = 8;
+    private static final int MAX_MEMOIZED_CODE_LENGTH = 1 << 16;
+    private static final int MAX_FAILURE_CACHE_WORDS = 1 << 14;
+    private static final int MAX_FAILURE_MARKERS = 1 << 12;
+    private static final int RECORD_FAILURE = -1;
+
     private static final int MAX_INTERRUPT_CHECK_EVERY = 256 << 7; // 32768
     int interruptCheckEvery = 256;     // << 1 after each check up to  ^^^
     volatile boolean interrupted = false;
@@ -52,9 +60,25 @@ class ByteCodeMachine extends StackMachine {
     private final int[]code;        // byte code
     private int ip;                 // instruction pointer
 
+    private final int failureCacheWordLimit;
+    private int failuresBeforeCaching;
+    private MatchCachePlan memoizationPlan;
+    private FailureCache failureCache;
+    private boolean memoizing;
+    private boolean reusedMemoizedFailure;
+
     ByteCodeMachine(Regex regex, Region region, byte[]bytes, int p, int end) {
+        this(regex, region, bytes, p, end, MAX_FAILURE_CACHE_WORDS);
+    }
+
+    ByteCodeMachine(Regex regex, Region region, byte[]bytes, int p, int end, int failureCacheWordLimit) {
         super(regex, region, bytes, p, end);
         this.code = regex.code;
+        this.failureCacheWordLimit = Math.min(failureCacheWordLimit, MAX_FAILURE_CACHE_WORDS);
+    }
+
+    boolean reusedMemoizedFailure() {
+        return reusedMemoizedFailure;
     }
 
     @Override
@@ -161,6 +185,12 @@ class ByteCodeMachine extends StackMachine {
         sprev = _sprev;
         stk = 0;
         ip = 0;
+        memoizing = false;
+        reusedMemoizedFailure = false;
+        failuresBeforeCaching = failureCacheWordLimit > 0 && stack != null && !USE_CEC &&
+                !isFindCondition(regex.options | msaOptions) && regex.codeLength <= MAX_MEMOIZED_CODE_LENGTH &&
+                str >= 0 && sstart >= str && range >= sstart && range <= end && end <= bytes.length
+                ? FAILURES_BEFORE_CACHING : 0;
 
         if (Config.DEBUG_MATCH) debugMatchBegin();
         stackInit();
@@ -168,7 +198,11 @@ class ByteCodeMachine extends StackMachine {
         bestLen = -1;
         s = _sstart;
         pkeep = _sstart;
-        return enc.isSingleByte() || (msaOptions & Option.CR_7_BIT) != 0 ? executeSb(interrupt) : execute(interrupt);
+        try {
+            return enc.isSingleByte() || (msaOptions & Option.CR_7_BIT) != 0 ? executeSb(interrupt) : execute(interrupt);
+        } finally {
+            memoizing = false;
+        }
     }
 
     private final int execute(final boolean checkThreadInterrupt) throws InterruptedException {
@@ -179,6 +213,12 @@ class ByteCodeMachine extends StackMachine {
                 checkTimeout();
                 handleInterrupted(checkThreadInterrupt);
                 interruptCheckCounter = 0;
+            }
+
+            if (ip == RECORD_FAILURE) {
+                failureCache.recordFailure();
+                opFail();
+                continue;
             }
 
             if (Config.DEBUG_MATCH) debugMatchLoop();
@@ -315,6 +355,12 @@ class ByteCodeMachine extends StackMachine {
                 checkTimeout();
                 handleInterrupted(checkThreadInterrupt);
                 interruptCheckCounter = 0;
+            }
+
+            if (ip == RECORD_FAILURE) {
+                failureCache.recordFailure();
+                opFail();
+                continue;
             }
 
             if (Config.DEBUG_MATCH) debugMatchLoop();
@@ -776,7 +822,7 @@ class ByteCodeMachine extends StackMachine {
     private void opCClass() {
         if (s >= range || !isInBitSet()) {opFail(); return;}
         ip += BitSet.BITSET_SIZE;
-        s += enc.length(bytes, s, end); /* OP_CCLASS can match mb-code. \D, \S */
+        advanceEncodedChar(enc.length(bytes, s, end)); /* OP_CCLASS can match mb-code. \D, \S */
         if (s > end) s = end;
         sprev = sbegin; // break;
     }
@@ -839,7 +885,7 @@ class ByteCodeMachine extends StackMachine {
     private void opCClassNot() {
         if (s >= range || isInBitSet()) {opFail(); return;}
         ip += BitSet.BITSET_SIZE;
-        s += enc.length(bytes, s, end);
+        advanceEncodedChar(enc.length(bytes, s, end));
         if (s > end) s = end;
         sprev = sbegin; // break;
     }
@@ -919,7 +965,7 @@ class ByteCodeMachine extends StackMachine {
     private void opAnyChar() {
         final int n;
         if (s >= range || s + (n = enc.length(bytes, s, end)) > range || enc.isNewLine(bytes, s, end)) {opFail(); return;}
-        s += n;
+        advanceEncodedChar(n);
         sprev = sbegin; // break;
     }
 
@@ -933,7 +979,7 @@ class ByteCodeMachine extends StackMachine {
         if (s >= range) {opFail(); return;}
         int n = enc.length(bytes, s, end);
         if (s + n > range) {opFail(); return;}
-        s += n;
+        advanceEncodedChar(n);
         sprev = sbegin; // break;
     }
 
@@ -1102,7 +1148,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opWord() {
         if (s >= range || !enc.isMbcWord(bytes, s, end)) {opFail(); return;}
-        s += enc.length(bytes, s, end);
+        advanceEncodedChar(enc.length(bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1114,13 +1160,13 @@ class ByteCodeMachine extends StackMachine {
 
     private void opAsciiWord() {
         if (s >= range || !isMbcAsciiWord(enc, bytes, s, end)) {opFail(); return;}
-        s += enc.length(bytes, s, end);
+        advanceEncodedChar(enc.length(bytes, s, end));
         sprev = sbegin; // break;
     }
 
     private void opNotWord() {
         if (s >= range || enc.isMbcWord(bytes, s, end)) {opFail(); return;}
-        s += enc.length(bytes, s, end);
+        advanceEncodedChar(enc.length(bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1132,7 +1178,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opNotAsciiWord() {
         if (s >= range || isMbcAsciiWord(enc, bytes, s, end)) {opFail(); return;}
-        s += enc.length(bytes, s, end);
+        advanceEncodedChar(enc.length(bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1659,6 +1705,7 @@ class ByteCodeMachine extends StackMachine {
     }
 
     private void opPush() {
+        if (memoizing && !memoizeBranch()) return;
         int addr = code[ip++];
         pushAlt(ip + addr, s, sprev, pkeep);
     }
@@ -1695,6 +1742,7 @@ class ByteCodeMachine extends StackMachine {
     }
 
     private void opPushOrJumpExact1() {
+        if (memoizing && !memoizeBranch()) return;
         int addr = code[ip++];
         // beyond string check
         if (s < range && code[ip] == bytes[s]) {
@@ -1706,6 +1754,7 @@ class ByteCodeMachine extends StackMachine {
     }
 
     private void opPushIfPeekNext() {
+        if (memoizing && !memoizeBranch()) return;
         int addr = code[ip++];
         // beyond string check
         if (s < range && code[ip] == bytes[s]) {
@@ -1920,7 +1969,103 @@ class ByteCodeMachine extends StackMachine {
         pushReturn();
     }
 
+    private void advanceEncodedChar(int length) {
+        int next = s + length;
+        if (next <= s) {
+            // Some encodings report invalid input with a nonpositive length.
+            // Preserve the VM's input handling and abandon the progress assumption.
+            failuresBeforeCaching = 0;
+            memoizing = false;
+        }
+        s = next;
+    }
+
+    private void startFailureCache() {
+        if (memoizationPlan == null) memoizationPlan = regex.matchCachePlan();
+        int sites = memoizationPlan.siteCount();
+        if (!memoizationPlan.isEligible() || sites == 0) return;
+
+        if (failureCache == null) {
+            long positions = (long) end - str + 1;
+            if (positions > (long) failureCacheWordLimit * Long.SIZE / sites) return;
+            failureCache = new FailureCache((int) positions, (int) (positions * sites));
+        } else {
+            failureCache.reset();
+        }
+        memoizing = true;
+    }
+
+    private boolean memoizeBranch() {
+        int offset = s - str;
+        if (offset < 0 || offset >= failureCache.positions) {
+            memoizing = false;
+            return true;
+        }
+        int key = memoizationPlan.siteIdAt(ip - 1) * failureCache.positions + offset;
+        if (failureCache.isFailed(key)) {
+            reusedMemoizedFailure = true;
+            opFail();
+            return false;
+        }
+
+        // The three cacheable instructions only push ordinary alternatives.
+        // Failure at the saved stack depth exhausts this branch's successors.
+        failureCache.pushMarker(stk, key);
+        return true;
+    }
+
+    /*
+     * Each matchAt attempt starts with an empty cache. The plan requires every
+     * cycle to pass a site and advance input. Once caching starts, a site and
+     * offset cannot reenter while active. A failed key is expanded at most once
+     * when marker space is available. With a fixed pattern this bounds VM work
+     * linearly in the slice length for a single attempt, including the fixed
+     * number of failures before activation. Search can retry at linearly many
+     * starts and uses a separate set of failure facts on each retry.
+     */
+    private static final class FailureCache {
+        private final long[] failed;
+        private final long[] markers;
+        private final int positions;
+        private int markerCount;
+
+        FailureCache(int positions, int keys) {
+            this.positions = positions;
+            failed = new long[((keys - 1) >>> 6) + 1];
+            markers = new long[Math.min(keys, MAX_FAILURE_MARKERS)];
+        }
+
+        void reset() {
+            Arrays.fill(failed, 0L);
+            markerCount = 0;
+        }
+
+        boolean isFailed(int key) {
+            return (failed[key >>> 6] & (1L << (key & 63))) != 0;
+        }
+
+        void pushMarker(int depth, int key) {
+            if (markerCount < markers.length) {
+                markers[markerCount++] = ((long) depth << 32) | key;
+            }
+        }
+
+        boolean atMarker(int depth) {
+            return markerCount != 0 && (markers[markerCount - 1] >>> 32) == depth;
+        }
+
+        void recordFailure() {
+            int key = (int) markers[--markerCount];
+            failed[key >>> 6] |= 1L << (key & 63);
+        }
+    }
+
     private void opFail() {
+        if (failuresBeforeCaching > 0 && --failuresBeforeCaching == 0) startFailureCache();
+        if (memoizing && failureCache.atMarker(stk)) {
+            ip = RECORD_FAILURE; // Unwind one marker per timed dispatcher iteration.
+            return;
+        }
         if (stack == null) {
             ip = regex.codeLength - 1;
             return;
