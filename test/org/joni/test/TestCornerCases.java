@@ -73,4 +73,21 @@ public class TestCornerCases extends Test {
         }
     }
 
+    @org.junit.Test
+    public void testAnyCharStarAnchorAfterZeroWidthNode() {
+        assertEquals(2, search("(?=a)(?m).*b", "zzab", 0));
+        assertEquals(3, search("\\z(?m).*", "cc-", 0));
+        assertEquals(2, search("$(?m).*", "ab\n", 0));
+        assertEquals(3, search("^(?m).*foo", "ab\nfoo", 1));
+        // the anchor still applies when the repeat really does start the pattern
+        assertEquals(1, search("(?m).*foo", "ab\nfoo", 1));
+    }
+
+    private static int search(String source, String input, int start) {
+        byte[] pattern = source.getBytes(StandardCharsets.US_ASCII);
+        byte[] bytes = input.getBytes(StandardCharsets.US_ASCII);
+        Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, ASCIIEncoding.INSTANCE, Syntax.DEFAULT);
+        return regex.matcher(bytes).search(start, bytes.length, Option.NONE);
+    }
+
 }
