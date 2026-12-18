@@ -733,13 +733,14 @@ class Parser extends Lexer {
         int p = from;
         int i;
         while (p < to) {
+            q = p + charLength(p, to);
             x = enc.mbcToCode(bytes, p, to);
-            q = p + enc.length(bytes, p, to);
             if (x == s[0]) {
                 for (i=1; i<n && q<to; i++) {
+                    int qlen = charLength(q, to);
                     x = enc.mbcToCode(bytes, q, to);
                     if (x != s[i]) break;
-                    q += enc.length(bytes, q, to);
+                    q += qlen;
                 }
                 if (i >= n) {
                     if (bytes[nextChar.p] != 0) nextChar.p = q; // we may need zero term semantics...

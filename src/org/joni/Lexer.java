@@ -499,18 +499,20 @@ class Lexer extends ScannerSupport {
         while(p < to) {
             if (inEsc) {
                 inEsc = false;
-                p += enc.length(bytes, p, to);
+                p += charLength(p, to);
             } else {
+                int len = charLength(p, to);
                 int x = enc.mbcToCode(bytes, p, to);
-                int q = p + enc.length(bytes, p, to);
+                int q = p + len;
                 if (x == s[0]) {
                     for (i=1; i<n && q < to; i++) {
+                        int qlen = charLength(q, to);
                         x = enc.mbcToCode(bytes, q, to);
                         if (x != s[i]) break;
-                        q += enc.length(bytes, q, to);
+                        q += qlen;
                     }
                     if (i >= n) return true;
-                    p += enc.length(bytes, p, to);
+                    p += len;
                 } else {
                     x = enc.mbcToCode(bytes, p, to);
                     if (x == bad) return false;
