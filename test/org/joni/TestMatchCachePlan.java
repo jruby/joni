@@ -88,8 +88,56 @@ public class TestMatchCachePlan {
     }
 
     @Test
+    public void acceptsMandatoryDirectCaptures() {
+        MatchCachePlan literal = compile("(ab)").matchCachePlan();
+        assertTrue(literal.isEligible());
+        assertEquals(0, literal.siteCount());
+        assertMatch("((?:ab|cd))", "cd", 2);
+    }
+
+    @Test
+    public void rejectsBranchesThatBypassOrReenterCaptureBoundaries() {
+        Regex bypass = program(OPCode.PUSH, 2, OPCode.MEMORY_START, 1,
+                OPCode.MEMORY_END, 1, OPCode.END, OPCode.FINISH);
+        bypass.numMem = 1;
+        assertEquals(MatchCachePlan.Status.CAPTURE_STATE, bypass.matchCachePlan().status);
+        assertEquals(0, bypass.matchCachePlan().rejectedPc);
+
+        Regex reenter = program(OPCode.MEMORY_START, 1, OPCode.PUSH, 6,
+                OPCode.EXACT1, 'a', OPCode.MEMORY_END, 1, OPCode.JUMP, -10,
+                OPCode.END, OPCode.FINISH);
+        reenter.numMem = 1;
+        assertEquals(MatchCachePlan.Status.CAPTURE_STATE, reenter.matchCachePlan().status);
+        assertEquals(2, reenter.matchCachePlan().rejectedPc);
+
+        Regex loop = program(OPCode.MEMORY_START, 1, OPCode.PUSH, 4,
+                OPCode.EXACT1, 'a', OPCode.JUMP, -8, OPCode.MEMORY_END, 1,
+                OPCode.END, OPCode.FINISH);
+        loop.numMem = 1;
+        assertEquals(MatchCachePlan.Status.CAPTURE_STATE, loop.matchCachePlan().status);
+        assertEquals(6, loop.matchCachePlan().rejectedPc);
+    }
+
+    @Test
+    public void rejectsMalformedCapturePairs() {
+        Regex duplicate = program(OPCode.MEMORY_START, 1, OPCode.MEMORY_START, 1,
+                OPCode.MEMORY_END, 1, OPCode.END, OPCode.FINISH);
+        duplicate.numMem = 1;
+        assertEquals(MatchCachePlan.Status.CAPTURE_STATE, duplicate.matchCachePlan().status);
+
+        Regex backwards = program(OPCode.MEMORY_END, 1, OPCode.MEMORY_START, 1,
+                OPCode.END, OPCode.FINISH);
+        backwards.numMem = 1;
+        assertEquals(MatchCachePlan.Status.CAPTURE_STATE, backwards.matchCachePlan().status);
+
+        Regex invalidGroup = program(OPCode.MEMORY_START, 2, OPCode.MEMORY_END, 2,
+                OPCode.END, OPCode.FINISH);
+        invalidGroup.numMem = 1;
+        assertEquals(MatchCachePlan.Status.INVALID_BYTECODE, invalidGroup.matchCachePlan().status);
+    }
+
+    @Test
     public void rejectsUnsupportedCompilerOutput() {
-        assertUnsupported("(ab)");
         assertUnsupported("(ab)\\1");
         assertUnsupported("(?<part>ab)\\g<part>");
         assertUnsupported("(?=ab)ab");
