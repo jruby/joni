@@ -76,6 +76,7 @@ public class TestOutputOnlyCaptures {
             String pattern = "\\A(" + term + term + term + term + " (?:red|blue)|" + prefix + ")( green)\\z";
             Regex regex = compile(pattern, encoding, StandardCharsets.UTF_8);
             assertTrue(regex.matchCachePlan().isEligible());
+            assertTrue(regex.supportsMatchMemoization());
 
             byte[] input = ("#" + prefix + " green#").getBytes(StandardCharsets.UTF_8);
             int end = input.length - 1;

@@ -57,6 +57,10 @@ final class MatchCachePlan {
         return status == Status.ELIGIBLE;
     }
 
+    boolean supportsMemoization() {
+        return isEligible() && siteCount() > 0;
+    }
+
     int siteCount() {
         return branchPcs.length;
     }

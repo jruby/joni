@@ -179,6 +179,22 @@ public final class Regex {
         return matchCachePlan;
     }
 
+    /**
+     * Reports whether this compiled pattern has an eligible plan with at least one
+     * site for memoizing failed branches. Eligibility may change between Joni versions.
+     *
+     * <p>Each match attempt also depends on the VM's execution restrictions, matcher
+     * options, and input range. The VM starts caching only after enough backtracking
+     * and continues without caching if the cache would exceed its memory budget.
+     * Search can make multiple attempts with separate cache contents, so this
+     * method makes no guarantee about matching or search complexity.
+     *
+     * @return whether the compiled pattern has an eligible memoization site
+     */
+    public boolean supportsMatchMemoization() {
+        return matchCachePlan().supportsMemoization();
+    }
+
     public Matcher matcher(byte[]bytes) {
         return matcher(bytes, 0, bytes.length);
     }
