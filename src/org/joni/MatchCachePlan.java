@@ -82,6 +82,9 @@ final class MatchCachePlan {
         }
 
         java.util.BitSet boundaries = new java.util.BitSet();
+        java.util.BitSet captureBoundaries = new java.util.BitSet();
+        java.util.BitSet captureStarts = new java.util.BitSet();
+        java.util.BitSet captureEnds = new java.util.BitSet();
         int siteCount = 0;
         for (int pc = 0; pc < end;) {
             int opcode = code[pc];
@@ -89,6 +92,25 @@ final class MatchCachePlan {
             if (size < 0) return rejected(Status.UNSUPPORTED_OPCODE, pc, opcode);
             if (size == 0 || size > end - pc) return rejected(Status.INVALID_BYTECODE, pc, opcode);
             boundaries.set(pc);
+            if (opcode == OPCode.MEMORY_START || opcode == OPCode.MEMORY_END) {
+                int group = code[pc + 1];
+                // Subexpression calls use group zero for the whole-match frame.
+                if (group == 0) return rejected(Status.UNSUPPORTED_OPCODE, pc, opcode);
+                if (group < 0 || group > regex.numMem ||
+                        group > end / (OPSize.MEMORY_START + OPSize.MEMORY_END)) {
+                    return rejected(Status.INVALID_BYTECODE, pc, opcode);
+                }
+                if (opcode == OPCode.MEMORY_START) {
+                    if (captureStarts.get(group)) return rejected(Status.CAPTURE_STATE, pc, opcode);
+                    captureStarts.set(group);
+                } else {
+                    if (!captureStarts.get(group) || captureEnds.get(group)) {
+                        return rejected(Status.CAPTURE_STATE, pc, opcode);
+                    }
+                    captureEnds.set(group);
+                }
+                captureBoundaries.set(pc);
+            }
             if (branchSize(opcode) != 0 && opcode != OPCode.JUMP) siteCount++;
             pc += size;
         }
@@ -96,7 +118,13 @@ final class MatchCachePlan {
 
         int[] branchPcs = siteCount == 0 ? NO_SITES : new int[siteCount];
         int site = 0;
+        int previousCapture = -1;
+        int nextCapture = captureBoundaries.nextSetBit(0);
         for (int pc = boundaries.nextSetBit(0); pc < end; pc = boundaries.nextSetBit(pc + 1)) {
+            if (pc == nextCapture) {
+                previousCapture = pc;
+                nextCapture = captureBoundaries.nextSetBit(pc + 1);
+            }
             int opcode = code[pc];
             int size = branchSize(opcode);
             if (size == 0) continue;
@@ -106,10 +134,20 @@ final class MatchCachePlan {
             if (target < 0 || target > end || !boundaries.get((int) target)) {
                 return rejected(Status.INVALID_BYTECODE, pc, opcode);
             }
+            // Every successful path must execute each capture boundary in order.
+            // A forward edge may land on a boundary. A backward edge may only
+            // stay strictly past the previous boundary, so no cycle can revisit it.
+            if (target <= previousCapture || (nextCapture >= 0 && target > nextCapture)) {
+                return rejected(Status.CAPTURE_STATE, pc, opcode);
+            }
             if (opcode != OPCode.JUMP) branchPcs[site++] = pc;
         }
 
-        if (regex.numMem != 0 || regex.captureHistory != 0) {
+        // Only raw capture writes are allowed. Writes on pruned failed paths
+        // cannot affect END: each slot is written on the winning path, and no
+        // failed descendant can reach a boundary already in its shared prefix.
+        if (captureEnds.cardinality() != regex.numMem || regex.captureHistory != 0 ||
+                (regex.numMem > 0 && (regex.btMemStart != 0 || regex.btMemEnd != 0))) {
             return rejected(Status.CAPTURE_STATE, -1, -1);
         }
         if (siteCount != 0 && (!acyclicAfterCutting(code, boundaries, true) ||
@@ -161,6 +199,8 @@ final class MatchCachePlan {
             return true;
         case OPCode.BEGIN_BUF:
         case OPCode.END_BUF:
+        case OPCode.MEMORY_START:
+        case OPCode.MEMORY_END:
         case OPCode.JUMP:
             return false;
         case OPCode.PUSH:
@@ -211,6 +251,8 @@ final class MatchCachePlan {
     private static int instructionSize(Regex regex, int pc, int end) {
         int opcode = regex.code[pc];
         switch (opcode) {
+        case OPCode.MEMORY_START: return OPSize.MEMORY_START;
+        case OPCode.MEMORY_END: return OPSize.MEMORY_END;
         case OPCode.EXACT1: return 2;
         case OPCode.EXACT2: return 3;
         case OPCode.EXACT3: return 4;

@@ -27,9 +27,10 @@ public class TestMemoizationSemantics {
 
     private static Matcher[] matchers(String pattern, Encoding encoding, byte[] input) {
         int end = input.length - 1;
+        Regex withCapture = compile("(" + pattern + ")", encoding);
         return new Matcher[]{
                 matcher(pattern, encoding, input, 1, end),
-                matcher("(" + pattern + ")", encoding, input, 1, end)
+                new ByteCodeMachine(withCapture, Region.newRegion(2), input, 1, end, 0)
         };
     }
 
