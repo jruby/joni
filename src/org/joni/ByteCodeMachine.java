@@ -1982,8 +1982,8 @@ class ByteCodeMachine extends StackMachine {
 
     private void startFailureCache() {
         if (memoizationPlan == null) memoizationPlan = regex.matchCachePlan();
+        if (!memoizationPlan.supportsMemoization()) return;
         int sites = memoizationPlan.siteCount();
-        if (!memoizationPlan.isEligible() || sites == 0) return;
 
         if (failureCache == null) {
             long positions = (long) end - str + 1;

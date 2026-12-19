@@ -115,6 +115,12 @@ public class TestMemoizationSemantics {
             assertTrue(cached.reusedMemoizedFailure());
             assertFalse(uncached.reusedMemoizedFailure());
             assertFalse(overBudget.reusedMemoizedFailure());
+            assertTrue(regex.supportsMatchMemoization());
+
+            assertEquals(length, cached.match(1, end, Option.FIND_LONGEST));
+            assertSpan(cached, 0, length);
+            assertFalse(cached.reusedMemoizedFailure());
+            assertTrue(regex.supportsMatchMemoization());
 
             assertEquals(uncached.match(1, length, Option.NONE), cached.match(1, length, Option.NONE));
             assertEquals(uncached.search(2, end, Option.NONE), cached.search(2, end, Option.NONE));
