@@ -25,6 +25,9 @@ import java.nio.charset.StandardCharsets;
 
 import org.jcodings.Encoding;
 import org.jcodings.specific.ASCIIEncoding;
+import org.jcodings.specific.EUCJPEncoding;
+import org.jcodings.specific.SJISEncoding;
+import org.jcodings.specific.UTF8Encoding;
 import org.joni.Config;
 import org.joni.Matcher;
 import org.joni.Option;
@@ -71,6 +74,34 @@ public class TestCornerCases extends Test {
             Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, ASCIIEncoding.INSTANCE, Syntax.DEFAULT);
             assertEquals(source, Matcher.FAILED, regex.matcher(input).search(0, input.length, Option.NONE));
         }
+    }
+
+    @org.junit.Test
+    public void testEmptyMatchAtEndOfMultiByteInput() {
+        byte[] utf8 = {(byte)0xC3, (byte)0xA9};         // U+00E9
+        byte[] eucJp = {(byte)0xA4, (byte)0xA2};        // U+3042
+        byte[] sjis = {(byte)0x82, (byte)0xA0};         // U+3042
+        for (String source : new String[]{"a?\\z", "a?\\Z", "[ab]?\\z", "\\d?\\z", "(?:ab)?\\z"}) {
+            assertSearch(source, UTF8Encoding.INSTANCE, utf8, utf8.length);
+            assertSearch(source, EUCJPEncoding.INSTANCE, eucJp, eucJp.length);
+            assertSearch(source, SJISEncoding.INSTANCE, sjis, sjis.length);
+            assertSearch(source, ASCIIEncoding.INSTANCE, "xx".getBytes(StandardCharsets.US_ASCII), 2);
+        }
+    }
+
+    @org.junit.Test
+    public void testEndAnchorStillRejectsRangeOutOfReach() {
+        byte[] pattern = "a?\\z".getBytes(StandardCharsets.US_ASCII);
+        byte[] input = "xxxxx".getBytes(StandardCharsets.US_ASCII);
+        Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, ASCIIEncoding.INSTANCE, Syntax.DEFAULT);
+        assertEquals(Matcher.FAILED, regex.matcher(input).search(0, 2, Option.NONE));
+    }
+
+    private static void assertSearch(String source, Encoding encoding, byte[] input, int expected) {
+        byte[] pattern = source.getBytes(StandardCharsets.US_ASCII);
+        Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, encoding, Syntax.DEFAULT);
+        assertEquals(source + " on " + encoding, expected,
+                     regex.matcher(input).search(0, input.length, Option.NONE));
     }
 
 }
