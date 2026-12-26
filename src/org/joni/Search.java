@@ -39,6 +39,9 @@ final class Search {
         final IntHolder holder = new IntHolder();
         holder.value = p;
         while (tP < tEnd) {
+            // A character folds to a different number of bytes, so the target
+            // length says nothing about how much text is left to fold.
+            if (holder.value >= end) return false;
             int lowlen = enc.mbcCaseFold(caseFoldFlag, bytes, holder, end, buf);
             if (lowlen == 1) {
                 if (t[tP++] != buf[0])
@@ -46,6 +49,11 @@ final class Search {
             } else {
                 int q = 0;
                 while (lowlen > 0) {
+                    // The target can end inside a folded character, either because
+                    // it is the whole pattern or because concatStr cut it at
+                    // OPT_EXACT_MAXLEN. Getting this far is enough for the caller
+                    // to try a match at this position.
+                    if (tP == tEnd) return true;
                     if (t[tP++] != buf[q++])
                         return false;
                     lowlen--;
