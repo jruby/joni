@@ -134,6 +134,15 @@ public abstract class Matcher extends IntHolder {
         }
     }
 
+    /* jcodings reports a byte sequence that is not a complete character with a
+     * nonpositive length, where Oniguruma's enclen() always answers at least one
+     * byte. A byte that starts no character still has to be stepped over, or a
+     * forward scan moves backwards and never reaches its range. */
+    static int enclen(Encoding enc, byte[]bytes, int p, int end) {
+        int len = enc.length(bytes, p, end);
+        return len > 0 ? len : 1;
+    }
+
     int low, high; // these are the return values
     private final boolean forwardSearchRange(byte[]bytes, int str, int end, int s, int range, IntHolder lowPrev) {
         int pprev = -1;
@@ -146,7 +155,7 @@ public abstract class Matcher extends IntHolder {
                 p += regex.dMin;
             } else {
                 int q = p + regex.dMin;
-                while (p < q && p < end) p += enc.length(bytes, p, end);
+                while (p < q && p < end) p += enclen(enc, bytes, p, end);
             }
         }
 
@@ -158,7 +167,7 @@ public abstract class Matcher extends IntHolder {
                 if (p - regex.dMin < s) {
                     // retry_gate:
                     pprev = p;
-                    p += enc.length(bytes, p, end);
+                    p += enclen(enc, bytes, p, end);
                     continue retry;
                 }
 
@@ -170,7 +179,7 @@ public abstract class Matcher extends IntHolder {
                             if (!enc.isNewLine(bytes, prev, end)) {
                                 // goto retry_gate;
                                 pprev = p;
-                                p += enc.length(bytes, p, end);
+                                p += enclen(enc, bytes, p, end);
                                 continue retry;
                             }
                         }
@@ -183,7 +192,7 @@ public abstract class Matcher extends IntHolder {
                                 if (prev != -1 && enc.isNewLine(bytes, prev, end)) {
                                     // goto retry_gate;
                                     pprev = p;
-                                    p += enc.length(bytes, p, end);
+                                    p += enclen(enc, bytes, p, end);
                                     continue retry;
                                 }
                             }
@@ -191,7 +200,7 @@ public abstract class Matcher extends IntHolder {
                             //if () break;
                             // goto retry_gate;
                             pprev = p;
-                            p += enc.length(bytes, p, end);
+                            p += enclen(enc, bytes, p, end);
                             continue retry;
                         }
                         break;
@@ -470,7 +479,7 @@ public abstract class Matcher extends IntHolder {
                         while (s <= high) {
                             if (matchCheck(origRange, s, prev, interrupt)) return match(s); // ???
                             prev = s;
-                            s += enc.length(bytes, s, end);
+                            s += enclen(enc, bytes, s, end);
                         }
                     } while (s < range);
                     return mismatch();
@@ -482,12 +491,12 @@ public abstract class Matcher extends IntHolder {
                         do {
                             if (matchCheck(origRange, s, prev, interrupt)) return match(s);
                             prev = s;
-                            s += enc.length(bytes, s, end);
+                            s += enclen(enc, bytes, s, end);
 
                             if ((regex.anchor & (AnchorType.LOOK_BEHIND | AnchorType.PREC_READ_NOT)) == 0) {
                                 while (!enc.isNewLine(bytes, prev, end) && s < range) {
                                     prev = s;
-                                    s += enc.length(bytes, s, end);
+                                    s += enclen(enc, bytes, s, end);
                                 }
                             }
                         } while (s < range);
@@ -499,7 +508,7 @@ public abstract class Matcher extends IntHolder {
             do {
                 if (matchCheck(origRange, s, prev, interrupt)) return match(s);
                 prev = s;
-                s += enc.length(bytes, s, end);
+                s += enclen(enc, bytes, s, end);
             } while (s < range);
 
             if (s == range) { /* because empty match with /$/. */
@@ -508,7 +517,7 @@ public abstract class Matcher extends IntHolder {
         } else { /* backward search */
             if (Config.USE_MATCH_RANGE_MUST_BE_INSIDE_OF_SPECIFIED_RANGE) {
                 if (origStart < end) {
-                    origStart += enc.length(bytes, origStart, end); // /* is upper range */
+                    origStart += enclen(enc, bytes, origStart, end); // /* is upper range */
                 }
             }
 
