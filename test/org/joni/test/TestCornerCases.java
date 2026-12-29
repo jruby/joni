@@ -25,6 +25,9 @@ import java.nio.charset.StandardCharsets;
 
 import org.jcodings.Encoding;
 import org.jcodings.specific.ASCIIEncoding;
+import org.jcodings.specific.SJISEncoding;
+import org.jcodings.specific.UTF16BEEncoding;
+import org.jcodings.specific.UTF8Encoding;
 import org.joni.Config;
 import org.joni.Matcher;
 import org.joni.Option;
@@ -71,6 +74,39 @@ public class TestCornerCases extends Test {
             Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, ASCIIEncoding.INSTANCE, Syntax.DEFAULT);
             assertEquals(source, Matcher.FAILED, regex.matcher(input).search(0, input.length, Option.NONE));
         }
+    }
+
+    @org.junit.Test(timeout = 30000)
+    public void testTruncatedCharacterAtEndOfSearchRange() throws Exception {
+        // the range stops in the middle of the last character, so Encoding.length
+        // answers with a nonpositive length for the byte the scan is sitting on
+        byte[] utf8 = {'x', 'y', (byte)0xe3, (byte)0x81, (byte)0x82, 'z'};
+        assertEquals(0, searchRange(".*", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 4));
+        assertEquals(0, searchRange("(?m:.*)", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 4));
+        assertEquals(Matcher.FAILED, searchRange("[\\x{3042}-\\x{3044}]", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 4));
+        assertEquals(0, searchRange("[^\\x{3042}-\\x{3044}]", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 4));
+
+        byte[] sjis = {'x', 'y', (byte)0x82, 'z'};
+        assertEquals(Matcher.FAILED, searchRange("[\\x{3042}-\\x{3044}]", "Shift_JIS", SJISEncoding.INSTANCE, sjis, 2, 3));
+
+        byte[] utf16 = {0, 'a', 0, 'b', 0};
+        assertEquals(0, searchRange("[a-c]+", "UTF-16BE", UTF16BEEncoding.INSTANCE, utf16, 0, 5));
+
+        // a truncated character measures the whole length its lead byte declares,
+        // so the scan steps over it instead of matching it as a one byte character
+        byte[] head = {(byte)0xe3, (byte)0x81, (byte)0x82};
+        assertEquals(Matcher.FAILED, searchRange(".", "UTF-8", UTF8Encoding.INSTANCE, head, 0, 2));
+
+        // a complete trailing character keeps the behaviour it always had
+        assertEquals(0, searchRange(".*", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 5));
+        assertEquals(0, searchRange("[\\x{3042}-\\x{3044}]", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 5));
+    }
+
+    private static int searchRange(String pattern, String charset, Encoding enc, byte[] bytes, int p, int end)
+            throws Exception {
+        byte[] source = pattern.getBytes(charset);
+        Regex regex = new Regex(source, 0, source.length, Option.DEFAULT, enc, Syntax.DEFAULT);
+        return regex.matcher(bytes, p, end).search(p, end, Option.NONE);
     }
 
 }

@@ -20,6 +20,7 @@
 package org.joni;
 
 import static org.joni.Config.USE_SUNDAY_QUICK_SEARCH;
+import static org.joni.Matcher.enclen;
 
 import org.jcodings.Encoding;
 import org.jcodings.IntHolder;
@@ -84,7 +85,7 @@ final class Search {
 
                     if (t == targetEnd) return s;
                 }
-                s += enc.length(text, s, textEnd);
+                s += enclen(enc, text, s, textEnd);
             }
             return -1;
         }
@@ -203,7 +204,7 @@ final class Search {
 
             while (s < end) {
                 if (lowerCaseMatch(target, targetP, targetEnd, text, s, textEnd, enc, buf, regex.caseFoldFlag)) return s;
-                s += enc.length(text, s, textEnd);
+                s += enclen(enc, text, s, textEnd);
             }
             return -1;
         }
@@ -486,7 +487,7 @@ final class Search {
                     int skip = regex.map[text[USE_SUNDAY_QUICK_SEARCH ? se + 1 : se] & 0xff];
                     t = s;
                     do {
-                        s += enc.length(text, s, textEnd);
+                        s += enclen(enc, text, s, textEnd);
                     } while ((s - t) < skip && s < end);
                 }
             } else {
@@ -501,7 +502,7 @@ final class Search {
                     int skip = regex.intMap[text[USE_SUNDAY_QUICK_SEARCH ? se + 1 : se] & 0xff];
                     t = s;
                     do {
-                        s += enc.length(text, s, textEnd);
+                        s += enclen(enc, text, s, textEnd);
                     } while ((s - t) < skip && s < end);
 
                 }
@@ -539,7 +540,7 @@ final class Search {
                     int skip = regex.map[text[USE_SUNDAY_QUICK_SEARCH ? se + 1 : se] & 0xff];
                     int t = s;
                     do {
-                        s += enc.length(text, s, textEnd);
+                        s += enclen(enc, text, s, textEnd);
                     } while ((s - t) < skip && s < end);
                 }
             } else {
@@ -550,7 +551,7 @@ final class Search {
                     int skip = regex.intMap[text[USE_SUNDAY_QUICK_SEARCH ? se + 1 : se] & 0xff];
                     int t = s;
                     do {
-                        s += enc.length(text, s, textEnd);
+                        s += enclen(enc, text, s, textEnd);
                     } while ((s - t) < skip && s < end);
                 }
             }
@@ -573,7 +574,7 @@ final class Search {
 
             while (s < textRange) {
                 if (map[text[s] & 0xff] != 0) return s;
-                s += enc.length(text, s, textEnd);
+                s += enclen(enc, text, s, textEnd);
             }
             return -1;
         }

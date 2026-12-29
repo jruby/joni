@@ -822,7 +822,7 @@ class ByteCodeMachine extends StackMachine {
     private void opCClass() {
         if (s >= range || !isInBitSet()) {opFail(); return;}
         ip += BitSet.BITSET_SIZE;
-        advanceEncodedChar(enc.length(bytes, s, end)); /* OP_CCLASS can match mb-code. \D, \S */
+        advanceEncodedChar(enclen(enc, bytes, s, end)); /* OP_CCLASS can match mb-code. \D, \S */
         if (s > end) s = end;
         sprev = sbegin; // break;
     }
@@ -837,7 +837,7 @@ class ByteCodeMachine extends StackMachine {
     private boolean isInClassMB() {
         int tlen = code[ip++];
         if (s >= range) return false;
-        int mbLen = enc.length(bytes, s, end);
+        int mbLen = enclen(enc, bytes, s, end);
         if (s + mbLen > range) return false;
         int ss = s;
         s += mbLen;
@@ -885,7 +885,7 @@ class ByteCodeMachine extends StackMachine {
     private void opCClassNot() {
         if (s >= range || isInBitSet()) {opFail(); return;}
         ip += BitSet.BITSET_SIZE;
-        advanceEncodedChar(enc.length(bytes, s, end));
+        advanceEncodedChar(enclen(enc, bytes, s, end));
         if (s > end) s = end;
         sprev = sbegin; // break;
     }
@@ -899,7 +899,7 @@ class ByteCodeMachine extends StackMachine {
 
     private boolean isNotInClassMB() {
         int tlen = code[ip++];
-        int mbLen = enc.length(bytes, s, end);
+        int mbLen = enclen(enc, bytes, s, end);
 
         if (!(s + mbLen <= range)) {
             if (s >= range) return false;
@@ -964,7 +964,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opAnyChar() {
         final int n;
-        if (s >= range || s + (n = enc.length(bytes, s, end)) > range || enc.isNewLine(bytes, s, end)) {opFail(); return;}
+        if (s >= range || s + (n = enclen(enc, bytes, s, end)) > range || enc.isNewLine(bytes, s, end)) {opFail(); return;}
         advanceEncodedChar(n);
         sprev = sbegin; // break;
     }
@@ -977,7 +977,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opAnyCharML() {
         if (s >= range) {opFail(); return;}
-        int n = enc.length(bytes, s, end);
+        int n = enclen(enc, bytes, s, end);
         if (s + n > range) {opFail(); return;}
         advanceEncodedChar(n);
         sprev = sbegin; // break;
@@ -993,7 +993,7 @@ class ByteCodeMachine extends StackMachine {
         final byte[]bytes = this.bytes;
         while (s < range) {
             pushAlt(ip, s, sprev, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range) {opFail(); return;}
             if (enc.isNewLine(bytes, s, end)) {opFail(); return;}
             sprev = s;
@@ -1015,7 +1015,7 @@ class ByteCodeMachine extends StackMachine {
         final byte[]bytes = this.bytes;
         while (s < range) {
             pushAlt(ip, s, sprev, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range) {opFail(); return;}
             sprev = s;
             s += n;
@@ -1036,7 +1036,7 @@ class ByteCodeMachine extends StackMachine {
 
         while (s < range) {
             if (c == bytes[s]) pushAlt(ip + 1, s, sprev, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range || enc.isNewLine(bytes, s, end)) {opFail(); return;}
             sprev = s;
             s += n;
@@ -1066,7 +1066,7 @@ class ByteCodeMachine extends StackMachine {
 
         while (s < range) {
             if (c == bytes[s]) pushAlt(ip + 1, s, sprev, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range) {opFail(); return;}
             sprev = s;
             s += n;
@@ -1096,7 +1096,7 @@ class ByteCodeMachine extends StackMachine {
         while (s < range) {
             if (stateCheckVal(s, mem)) {opFail(); return;}
             pushAltWithStateCheck(ip, s, sprev, mem, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range || enc.isNewLine(bytes, s, end)) {opFail(); return;}
             sprev = s;
             s += n;
@@ -1126,7 +1126,7 @@ class ByteCodeMachine extends StackMachine {
         while (s < range) {
             if (stateCheckVal(s, mem)) {opFail(); return;}
             pushAltWithStateCheck(ip, s, sprev, mem, pkeep);
-            int n = enc.length(bytes, s, end);
+            int n = enclen(enc, bytes, s, end);
             if (s + n > range) {opFail(); return;}
             sprev = s;
             s += n;
@@ -1148,7 +1148,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opWord() {
         if (s >= range || !enc.isMbcWord(bytes, s, end)) {opFail(); return;}
-        advanceEncodedChar(enc.length(bytes, s, end));
+        advanceEncodedChar(enclen(enc, bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1160,13 +1160,13 @@ class ByteCodeMachine extends StackMachine {
 
     private void opAsciiWord() {
         if (s >= range || !isMbcAsciiWord(enc, bytes, s, end)) {opFail(); return;}
-        advanceEncodedChar(enc.length(bytes, s, end));
+        advanceEncodedChar(enclen(enc, bytes, s, end));
         sprev = sbegin; // break;
     }
 
     private void opNotWord() {
         if (s >= range || enc.isMbcWord(bytes, s, end)) {opFail(); return;}
-        advanceEncodedChar(enc.length(bytes, s, end));
+        advanceEncodedChar(enclen(enc, bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1178,7 +1178,7 @@ class ByteCodeMachine extends StackMachine {
 
     private void opNotAsciiWord() {
         if (s >= range || isMbcAsciiWord(enc, bytes, s, end)) {opFail(); return;}
-        advanceEncodedChar(enc.length(bytes, s, end));
+        advanceEncodedChar(enclen(enc, bytes, s, end));
         sprev = sbegin; // break;
     }
 
@@ -1437,7 +1437,7 @@ class ByteCodeMachine extends StackMachine {
 
         if (sprev < range) { // beyond string check
             int len;
-            while (sprev + (len = enc.length(bytes, sprev, end)) < s) sprev += len;
+            while (sprev + (len = enclen(enc, bytes, sprev, end)) < s) sprev += len;
         }
     }
 
@@ -1468,7 +1468,7 @@ class ByteCodeMachine extends StackMachine {
 
         if (sprev < range) {
             int len;
-            while (sprev + (len = enc.length(bytes, sprev, end)) < s) sprev += len;
+            while (sprev + (len = enclen(enc, bytes, sprev, end)) < s) sprev += len;
         }
     }
 
@@ -1499,7 +1499,7 @@ class ByteCodeMachine extends StackMachine {
 
             // beyond string check
             if (sprev < range) {
-                while (sprev + (len = enc.length(bytes, sprev, end)) < s) sprev += len;
+                while (sprev + (len = enclen(enc, bytes, sprev, end)) < s) sprev += len;
             }
 
             ip += tlen - i  - 1; // * SIZE_MEMNUM (1)
@@ -1530,7 +1530,7 @@ class ByteCodeMachine extends StackMachine {
 
             int len;
             if (sprev < range) {
-                while (sprev + (len = enc.length(bytes, sprev, end)) < s) sprev += len;
+                while (sprev + (len = enclen(enc, bytes, sprev, end)) < s) sprev += len;
             }
 
             ip += tlen - i  - 1; // * SIZE_MEMNUM (1)
@@ -1604,7 +1604,7 @@ class ByteCodeMachine extends StackMachine {
         if (backrefMatchAtNestedLevel(ic != 0, regex.caseFoldFlag, level, tlen, ip)) { // (s) and (end) implicit
             int len;
             if (sprev < range) {
-                while (sprev + (len = enc.length(bytes, sprev, end)) < s) sprev += len;
+                while (sprev + (len = enclen(enc, bytes, sprev, end)) < s) sprev += len;
             }
             ip += tlen; // * SIZE_MEMNUM
         } else {
@@ -1941,7 +1941,7 @@ class ByteCodeMachine extends StackMachine {
         } else {
 
             pushAlt(ip + addr, s, sprev, pkeep);
-            int n = (s >= end) ? 1 : enc.length(bytes, s, end);
+            int n = (s >= end) ? 1 : enclen(enc, bytes, s, end);
             pushAbsentPos(absent, range);
             pushAlt(selfip, s + n, s, pkeep);
             pushAbsent();
