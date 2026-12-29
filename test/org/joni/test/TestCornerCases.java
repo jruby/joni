@@ -92,6 +92,11 @@ public class TestCornerCases extends Test {
         byte[] utf16 = {0, 'a', 0, 'b', 0};
         assertEquals(0, searchRange("[a-c]+", "UTF-16BE", UTF16BEEncoding.INSTANCE, utf16, 0, 5));
 
+        // a truncated character measures the whole length its lead byte declares,
+        // so the scan steps over it instead of matching it as a one byte character
+        byte[] head = {(byte)0xe3, (byte)0x81, (byte)0x82};
+        assertEquals(Matcher.FAILED, searchRange(".", "UTF-8", UTF8Encoding.INSTANCE, head, 0, 2));
+
         // a complete trailing character keeps the behaviour it always had
         assertEquals(0, searchRange(".*", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 5));
         assertEquals(0, searchRange("[\\x{3042}-\\x{3044}]", "UTF-8", UTF8Encoding.INSTANCE, utf8, 2, 5));

@@ -134,13 +134,17 @@ public abstract class Matcher extends IntHolder {
         }
     }
 
-    /* jcodings reports a byte sequence that is not a complete character with a
-     * nonpositive length, where Oniguruma's enclen() always answers at least one
-     * byte. A byte that starts no character still has to be stepped over, or a
-     * forward scan moves backwards and never reaches its range. */
+    /* onigenc_mbclen_approximate, the length every Oniguruma subject scan runs
+     * on. jcodings answers with a precise length instead: -1 for a malformed
+     * character, and -1 - n when the last n bytes of the character are past
+     * end. A malformed character measures one byte, so a forward scan still
+     * advances over it, and a truncated one measures the whole length its lead
+     * byte declares, so it overruns the range rather than appearing to fit. */
     static int enclen(Encoding enc, byte[]bytes, int p, int end) {
         int len = enc.length(bytes, p, end);
-        return len > 0 ? len : 1;
+        if (len > 0) return len;
+        if (len >= Encoding.CHAR_INVALID) return 1;
+        return (end - p) + (-1 - len); // -1 - len bytes are missing from p...end
     }
 
     int low, high; // these are the return values

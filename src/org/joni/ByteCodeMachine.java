@@ -837,8 +837,8 @@ class ByteCodeMachine extends StackMachine {
     private boolean isInClassMB() {
         int tlen = code[ip++];
         if (s >= range) return false;
-        int mbLen = enc.length(bytes, s, end);
-        if (mbLen <= 0 || s + mbLen > range) return false;
+        int mbLen = enclen(enc, bytes, s, end);
+        if (s + mbLen > range) return false;
         int ss = s;
         s += mbLen;
         int c = enc.mbcToCode(bytes, ss, s);
@@ -899,9 +899,9 @@ class ByteCodeMachine extends StackMachine {
 
     private boolean isNotInClassMB() {
         int tlen = code[ip++];
-        int mbLen = enc.length(bytes, s, end);
+        int mbLen = enclen(enc, bytes, s, end);
 
-        if (mbLen <= 0 || !(s + mbLen <= range)) {
+        if (!(s + mbLen <= range)) {
             if (s >= range) return false;
             s = end;
             ip += tlen;
