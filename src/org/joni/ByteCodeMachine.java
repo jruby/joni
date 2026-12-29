@@ -1938,6 +1938,9 @@ class ByteCodeMachine extends StackMachine {
                 return;
             }
             ip += addr;
+        } else if (s == end) {
+            /* At the end of the string, just match with it. */
+            ip += addr;
         } else {
 
             pushAlt(ip + addr, s, sprev, pkeep);
