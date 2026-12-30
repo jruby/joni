@@ -22,13 +22,16 @@ package org.joni.test;
 import static org.junit.Assert.assertEquals;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import org.jcodings.Encoding;
 import org.jcodings.specific.ASCIIEncoding;
+import org.jcodings.specific.UTF8Encoding;
 import org.joni.Config;
 import org.joni.Matcher;
 import org.joni.Option;
 import org.joni.Regex;
+import org.joni.Region;
 import org.joni.Syntax;
 
 public class TestCornerCases extends Test {
@@ -70,6 +73,45 @@ public class TestCornerCases extends Test {
             byte[] pattern = source.getBytes(StandardCharsets.US_ASCII);
             Regex regex = new Regex(pattern, 0, pattern.length, Option.DEFAULT, ASCIIEncoding.INSTANCE, Syntax.DEFAULT);
             assertEquals(source, Matcher.FAILED, regex.matcher(input).search(0, input.length, Option.NONE));
+        }
+    }
+
+    @org.junit.Test
+    public void absentWithEmptyMatchingTargetMatchesAtTheEndOfTheString() {
+        for (Encoding enc : new Encoding[]{ASCIIEncoding.INSTANCE, UTF8Encoding.INSTANCE}) {
+            assertAbsent(enc, "(?~)", "", 0, 0);
+            assertAbsent(enc, "(?~)", "a", 1, 1);
+            assertAbsent(enc, "(?~)", "abc", 3, 3);
+            assertAbsent(enc, "(?~a*)", "", 0, 0);
+            assertAbsent(enc, "(?~a*)", "xyz", 3, 3);
+            assertAbsent(enc, "(?~a*)", "abc", 0, 0);
+            assertAbsent(enc, "(?~\\A)", "abc", 1, 3);
+            assertAbsent(enc, "b(?~a*)", "ab", 1, 2);
+            // a target that cannot match empty keeps its result
+            assertAbsent(enc, "(?~abc)", "abc", 0, 2);
+            assertAbsent(enc, "(?~b)", "abc", 0, 1);
+            assertAbsent(enc, "(?~abc)", "axc", 0, 3);
+        }
+        assertAbsent(UTF8Encoding.INSTANCE, "(?~)", "\u00e9", 2, 2);
+        assertAbsent(UTF8Encoding.INSTANCE, "(?~\\A)", "\u00e9\u00e9", 2, 4);
+    }
+
+    // Runs the search with the subject placed at offset zero and again at an offset
+    // inside a larger array, because a match must not depend on where it sits.
+    private static void assertAbsent(Encoding enc, String pattern, String text, int begin, int end) {
+        byte[] source = pattern.getBytes(StandardCharsets.UTF_8);
+        byte[] subject = text.getBytes(StandardCharsets.UTF_8);
+        Regex regex = new Regex(source, 0, source.length, Option.NONE, enc, Syntax.RUBY);
+        for (int offset : new int[]{0, 3}) {
+            byte[] bytes = new byte[subject.length + offset * 2];
+            Arrays.fill(bytes, (byte)'#');
+            System.arraycopy(subject, 0, bytes, offset, subject.length);
+            String message = pattern + " =~ " + text + " at " + offset + " (" + enc + ")";
+            Matcher matcher = regex.matcher(bytes, offset, offset + subject.length);
+            assertEquals(message, begin, matcher.search(offset, offset + subject.length, Option.NONE));
+            Region region = matcher.getEagerRegion();
+            assertEquals(message, begin, region.getBeg(0));
+            assertEquals(message, end, region.getEnd(0));
         }
     }
 

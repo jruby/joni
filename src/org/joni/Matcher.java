@@ -445,7 +445,7 @@ public abstract class Matcher extends IntHolder {
             if (s > str) {
                 prev = enc.prevCharHead(bytes, str, s, end);
             } else {
-                prev = 0; // -1
+                prev = -1;
             }
 
             if (regex.forward != null) {
