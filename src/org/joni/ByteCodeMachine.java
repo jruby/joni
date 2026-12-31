@@ -158,6 +158,9 @@ class ByteCodeMachine extends StackMachine {
         int end1 = s1 + mbLen;
 
         while (s1 < end1) {
+            // The two sides fold to the same bytes from a different number of
+            // them, so the referenced length does not bound the input side.
+            if (s2 >= textEnd) return false;
             value = s1;
             int len1 = enc.mbcCaseFold(caseFlodFlag, bytes, this, textEnd, buf1);
             s1 = value;
